@@ -64,7 +64,7 @@ class DecorOffsetShapeContractTests(unittest.TestCase):
         for source in (self.urn, self.statue):
             self.assertNotIn('DecorShapeTransforms.TARGET_POST', source)
             self.assertNotIn('DecorShapeTransforms.DEBUG_EDIT_TARGET', source)
-            self.assertIn('public VoxelShape getRaycastShape(', source)
+            self.assertIn('public VoxelShape getInteractionShape(', source)
 
     def test_statue_mesh_and_renderer_share_support_pose_without_resizing_offsets(self):
         self.assertIn('builder.add(SIZE, OFFSET, FACING, ORIENTATION)', self.statue)
