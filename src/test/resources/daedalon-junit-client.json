@@ -1,0 +1,6 @@
+[
+  "client.texturealias.ResourcePackProfileMixin",
+  "client.BlockBreakParticlesMixin",
+  "client.BlockHitParticlesMixin",
+  "client.FinialBreakParticlesMixin"
+]

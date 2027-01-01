@@ -1,0 +1,50 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="LicenseRef-Oliver-Restricted-1.0"
+
+[[mods]]
+modId="daedalon"
+version="${version}"
+displayName="ERYDON Daedalon"
+authors="Oliver"
+description="Freestanding classical decor and sculpture for NeoForge."
+logoFile="assets/daedalon/icon.png"
+displayURL="https://erydon.co.uk/"
+
+[modproperties.daedalon]
+"erydon:texture_alias_resolver" = 1
+"erydon:rei_tag_loading" = ["16.0.799"]
+"erydon:family_compatibility_generation" = 3
+
+[[mixins]]
+config="daedalon.mixins.json"
+
+[[mixins]]
+config="daedalon-packed-terrain.mixins.json"
+
+[[mixins]]
+config="daedalon-texture-alias.mixins.json"
+
+[[mixins]]
+config="daedalon-glaux.mixins.json"
+
+[[dependencies.daedalon]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.269,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.daedalon]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.daedalon]]
+modId="fabric_api"
+type="required"
+versionRange="[0.116.15,)"
+ordering="AFTER"
+side="BOTH"

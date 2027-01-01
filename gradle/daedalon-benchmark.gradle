@@ -1,0 +1,26 @@
+// The packaged benchmark client loads this standalone test mod alongside production JARs.
+sourceSets {
+    benchmark {
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += compileClasspath
+    }
+    benchmarkGpu {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+}
+configurations.benchmarkAnnotationProcessor.extendsFrom(configurations.annotationProcessor)
+tasks.register('benchmarkClientJar', Jar) {
+    group = 'verification'
+    from sourceSets.benchmark.output
+    archiveFileName = 'daedalon-benchmark-client-1.0.1.jar'
+    destinationDirectory = layout.buildDirectory.dir('benchmark-tools')
+}
+
+// All mixin targets in this separate observer are stable third-party names.
+// It references no Minecraft classes and needs no named-to-intermediary remapping.
+tasks.register('benchmarkGpuDetailsJar', Jar) {
+    group = 'verification'
+    from sourceSets.benchmarkGpu.output
+    archiveFileName = 'daedalon-gpu-details-1.0.1.jar'
+    destinationDirectory = layout.buildDirectory.dir('benchmark-tools')
+}

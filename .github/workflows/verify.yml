@@ -1,0 +1,44 @@
+name: Verify NeoForge 1.21.1
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Verify Balanos preservation and item rendering
+        run: PYTHONPATH=tools:tools/tests python -m unittest tools/tests/test_balanos_freeze.py tools/tests/test_model_gui_item_performance_safety.py
+
+      - name: Run compilation, tests, and source audits
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon check
+
+      - name: Run the frieze side-support regression
+        run: ./gradlew --no-daemon -PdaedalonFriezeGameTests=true runGameTest

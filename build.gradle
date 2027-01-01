@@ -1,0 +1,454 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.152'
+}
+
+group = maven_group
+version = mod_version
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+def familyCompatibilityGeneration = providers
+        .gradleProperty('family_compatibility_generation')
+        .map { it.toInteger() }
+        .get()
+if (familyCompatibilityGeneration < 1) {
+    throw new GradleException('family_compatibility_generation must be positive')
+}
+base { archivesName = "${archives_base_name}-compat${familyCompatibilityGeneration}" }
+
+def textureDedupeEnabled = providers.gradleProperty('textureDedupe')
+        .map { it.toBoolean() }
+        .getOrElse(true)
+def daedalonClientDirectory = providers.gradleProperty('daedalonClientDirectory')
+        .getOrElse('run-dev')
+def textureDedupePython = providers.gradleProperty('textureDedupePython')
+        .getOrElse('python')
+def textureDedupeTool = file('tools/texture_dedupe.py')
+def textureDedupeTest = file('tools/test_texture_dedupe.py')
+def textureDedupeInventoryConfig = file('config/texture-dedupe-native.json')
+def textureDedupeSourceId = 'daedalon-native-mc1.21.1'
+def textureDedupeReportDirectory =
+        layout.buildDirectory.dir('reports/texture-dedupe')
+def textureDedupeInventoryJson =
+        textureDedupeReportDirectory.map { it.file('inventory.json') }
+def textureDedupeInventoryCsv =
+        textureDedupeReportDirectory.map { it.file('inventory.csv') }
+def textureDedupePlan =
+        textureDedupeReportDirectory.map { it.file('plan.json') }
+def pythonCommand = providers.environmentVariable('PYTHON').orElse('python')
+def optimizedMeshTool = file('tools/apply_optimized_meshes.py')
+def optimizedMeshDirectory = file('src/main/optimized-meshes')
+def friezeOnly = providers.gradleProperty('daedalonFriezeGameTests').map { it.toBoolean() }.getOrElse(false)
+def glauxOnly = providers.gradleProperty('daedalonGlauxGameTests').map { it.toBoolean() }.getOrElse(false)
+if (friezeOnly && glauxOnly) {
+    throw new GradleException('Select either the frieze or Glaux GameTests, or omit both properties to run all GameTests.')
+}
+def friezeGameTestReport = layout.buildDirectory.file('reports/gametest/friezes.xml')
+
+
+def nativeOnly = providers.gradleProperty('daedalonNativeOnly').map { it.toBoolean() }.getOrElse(true)
+def lightingChecks = providers.gradleProperty('daedalonObjLightingChecks').map { it.toBoolean() }.getOrElse(false)
+def lithium = providers.gradleProperty('daedalonLithiumJar')
+def reportName = lithium.isPresent() ? 'lithium.xml' : (glauxOnly ? 'glaux.xml' : 'fountains.xml')
+def reportFile = friezeOnly ? friezeGameTestReport : layout.buildDirectory.file('reports/gametest/' + reportName)
+
+sourceSets {
+    gameTest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    if (lightingChecks) {
+        objProbe {
+            java.srcDir('src/test/java')
+            java.include('**/ObjTerrainLightingClientProbe*.java')
+            compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        }
+    }
+}
+
+neoForge {
+    version = neo_version
+    mods {
+        daedalon {
+            sourceSet sourceSets.main
+            if (lightingChecks) sourceSet sourceSets.objProbe
+        }
+        daedalon_gametest { sourceSet sourceSets.gameTest }
+    }
+    unitTest {
+        enable()
+        testedMod = mods.daedalon
+        loadedMods = [mods.daedalon]
+    }
+    runs {
+        client {
+            client()
+            loadedMods = [mods.daedalon]
+            gameDirectory = file(daedalonClientDirectory)
+            for (feature in ['LanternFlame', 'Finial', 'Glaux', 'ObjLighting']) {
+                if (providers.gradleProperty("daedalon${feature}Checks").map { it.toBoolean() }.getOrElse(false)) {
+                    systemProperty "daedalon.debug.${feature.uncapitalize()}Checks", 'true'
+                }
+            }
+        }
+        server {
+            server()
+            programArgument 'nogui'
+            loadedMods = [mods.daedalon]
+        }
+        gameTest {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.daedalon, mods.daedalon_gametest]
+            systemProperty 'daedalon.test.friezes', friezeOnly.toString()
+            systemProperty 'daedalon.test.glaux', glauxOnly.toString()
+            systemProperty 'daedalon.test.report', reportFile.get().asFile.absolutePath
+            gameDirectory = layout.buildDirectory.dir(friezeOnly ? 'gametest-friezes' :
+                    (lithium.isPresent() ? 'gametest-lithium' : 'gametest'))
+        }
+    }
+}
+
+configurations {
+    localRuntime
+    rendererFixtures
+    runtimeClasspath.extendsFrom localRuntime
+    testCompileOnly.extendsFrom compileOnly
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://maven.su5ed.dev/releases/'
+        content { includeGroupByRegex 'org[.]sinytra([.].*)?' }
+    }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+
+}
+
+dependencies {
+    // NeoForge implementations of the renderer, model loading and shared event APIs.
+    implementation "org.sinytra.forgified-fabric-api:forgified-fabric-api:${ffapi_version}"
+    compileOnly("org.sinytra:forgified-fabric-loader:${ffloader_version}:full") { transitive = false }
+    testCompileOnly("org.sinytra:forgified-fabric-loader:${ffloader_version}:full") { transitive = false }
+    if (lithium.isPresent()) gameTestRuntimeOnly files(lithium.get())
+    if (!nativeOnly) {
+        localRuntime('maven.modrinth:sodium:Pb3OXVqC') { transitive = false }
+        localRuntime('maven.modrinth:iris:oXIoDcGE') { transitive = false }
+    }
+    compileOnly 'org.jetbrains:annotations:26.0.2'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+    rendererFixtures('maven.modrinth:sodium:Pb3OXVqC') { transitive = false }
+    rendererFixtures('maven.modrinth:iris:oXIoDcGE') { transitive = false }
+    rendererFixtures 'org.anarres:jcpp:1.4.14'
+    rendererFixtures 'org.antlr:antlr4-runtime:4.13.1'
+    rendererFixtures 'io.github.douira:glsl-transformer:2.0.1'
+    compileOnly('maven.modrinth:sodium:Pb3OXVqC') { transitive = false } // Sodium 0.6.13
+    compileOnly('maven.modrinth:iris:oXIoDcGE') { transitive = false } // Iris 1.8.8
+    compileOnly('maven.modrinth:emi:ouSj7NfF') { transitive = false } // EMI 1.1.22
+    compileOnly('maven.modrinth:jei:TxS03dKM') { transitive = false } // JEI 19.21.0.247
+    compileOnly('maven.modrinth:rei:b8gfS9Je') { transitive = false } // REI 16.0.799
+    compileOnly('maven.modrinth:architectury-api:xGfBrBzj') { transitive = false } // Architectury API 13.0.12
+    compileOnly('maven.modrinth:cloth-config:hKRoaPL6') { transitive = false } // Cloth Config 15.0.166
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+
+interface DaedalonResourceOperations {
+    @javax.inject.Inject ExecOperations getExec()
+}
+def resourceExec = objects.newInstance(DaedalonResourceOperations).exec
+
+tasks.named('runGameTest') {
+    doFirst {
+        def report = reportFile.get().asFile
+        report.parentFile.mkdirs()
+        report.delete()
+    }
+}
+if (friezeOnly) {
+    tasks.named('runGameTest') {
+        doLast {
+            def report = friezeGameTestReport.get().asFile
+            if (!report.isFile()) {
+                throw new GradleException("The focused frieze GameTest did not produce ${report}.")
+            }
+            def cases = new groovy.xml.XmlSlurper().parse(report).depthFirst().findAll { it.name() == 'testcase' }
+            def expected = 'friezesupportgametests.sidesupportusessavedgeometrywithoutqueryingneighbours'
+            if (cases.size() != 1 || cases[0].@name.text() != expected ||
+                    cases[0].children().any { it.name() in ['failure', 'error', 'skipped'] }) {
+                throw new GradleException("Expected exactly one passing frieze GameTest (${expected}) in ${report}.")
+            }
+        }
+    }
+}
+
+tasks.named('runClient') {
+    doFirst {
+        def clientDirectory = file(daedalonClientDirectory)
+        if (!clientDirectory.isDirectory() && !clientDirectory.mkdirs()) {
+            throw new GradleException("Cannot create client directory: ${clientDirectory}")
+        }
+    }
+}
+
+// Headless probes run in the NeoForge JUnit environment with the same transformed game classes.
+def lanternProbe = gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'verifyLanternSurfaces' }
+['verifyBlockParticles', 'verifyCollectionPackProfiles', 'verifyLanternSurfaces'].each { name ->
+    tasks.register(name) {
+        group = 'verification'
+        dependsOn tasks.named('test')
+    }
+}
+
+// These binary layout and shader parser checks need the real optional client libraries.
+// Give them a plain JVM classpath so the loader never starts Sodium on a dedicated server.
+def rendererPatterns = ['**/client/compat/packed/**', '**/BslStationaryWaterTest.class']
+def rendererTests = tasks.register('testRendererAdapters', Test) {
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath.filter { !it.name.startsWith('junit-fml-') } +
+            configurations.rendererFixtures
+    include rendererPatterns
+}
+tasks.named('test', Test) {
+    exclude rendererPatterns
+    dependsOn rendererTests
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    maxHeapSize = '3g'
+    // Keep Forge logs and configuration in its disposable working directory.
+    systemProperty 'daedalon.testRoot', projectDir.absolutePath
+    if (!lanternProbe) exclude '**/LanternSurfaceLaunchProbe.class'
+    // Re-run local integration checks even when fixtures change in place.
+    def external = ['DAEDALON_CU_STAGES', 'ERYDON_AXIOM_TEST_JARS'].findAll {
+        providers.environmentVariable(it).orNull?.trim()
+    }
+    inputs.property('selectedExternalFixtures', external)
+    outputs.upToDateWhen { external.isEmpty() }
+    outputs.doNotCacheIf('Local Axiom or shader inputs') { !external.isEmpty() }
+}
+
+tasks.named('processResources', ProcessResources) {
+    filteringCharset = 'UTF-8'
+    inputs.property('version', project.version)
+    inputs.property('familyCompatibilityGeneration', familyCompatibilityGeneration)
+    inputs.property('textureDedupeEnabled', textureDedupeEnabled)
+    inputs.file(optimizedMeshTool)
+    inputs.dir(optimizedMeshDirectory)
+    if (textureDedupeEnabled) {
+        dependsOn 'prepareTextureDedupePlan'
+        inputs.file(textureDedupeTool)
+        inputs.file(textureDedupePlan)
+    }
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand('version': project.version)
+    }
+    doFirst {
+        project.delete(fileTree(destinationDir) {
+            include 'assets/*/texture_aliases/**'
+            include 'assets/*/texture_blobs/**'
+        })
+    }
+    doLast {
+        resourceExec.exec {
+            commandLine(pythonCommand.get(), optimizedMeshTool, destinationDir)
+        }.assertNormalExitValue()
+        if (!textureDedupeEnabled) {
+            return
+        }
+        def reportDirectory = textureDedupeReportDirectory.get().asFile
+        reportDirectory.mkdirs()
+        resourceExec.exec {
+            commandLine(
+                    textureDedupePython,
+                    textureDedupeTool,
+                    'apply',
+                    '--config', textureDedupePlan.get().asFile,
+                    '--stage-root', destinationDir,
+                    '--report-out', new File(reportDirectory, 'apply.json')
+            )
+        }.assertNormalExitValue()
+        resourceExec.exec {
+            commandLine(
+                    textureDedupePython,
+                    textureDedupeTool,
+                    'validate',
+                    '--config', textureDedupePlan.get().asFile,
+                    '--stage-root', destinationDir,
+                    '--report-out', new File(reportDirectory, 'validate.json')
+            )
+        }.assertNormalExitValue()
+    }
+}
+
+tasks.withType(Jar).configureEach {
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    from('LICENSE') {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}
+
+tasks.register('verifyDaedalonAssets', Exec) {
+    inputs.file(optimizedMeshTool)
+    inputs.dir(optimizedMeshDirectory)
+    group = 'verification'
+    description = 'Runs Daedalon OBJ, generated-resource, texture, state, and shape safety tests.'
+    workingDir projectDir
+    inputs.files(
+            fileTree('tools') {
+                include 'generate_daedalon_assets.py'
+                include 'generate_glaux_assets.py'
+                include 'author_glaux_mesh.cjs'
+                include 'glaux_translations.py'
+                include 'daedalon_localization.py'
+                include 'generate_obj_display_models.py'
+                include 'generate_decor_collision.py'
+                include 'DecorCollisionCompiler.java'
+                include 'DecorCollisionAudit.java'
+                include 'SculptureCollision.java'
+                include 'SculptureSupportCollision.java'
+                include 'author_coffered_panels.py'
+                include 'coffered_panel_*.py'
+                include 'generate_lantern_flame_texture.py'
+                include 'prepare_lantern_mesh.py'
+                include 'rebuild_gothic_lantern_tracery.py'
+                include 'rebuild_plinth_meshes.py'
+                include 'extend_repeat_surface_textures.py'
+                include 'tests/**/*.py'
+            },
+            fileTree('src/main/java'),
+            fileTree('src/main/resources')
+    )
+    inputs.file('docs/evidence/coffered-panels-source.json')
+    inputs.files('config/glaux-catalogue.json', 'config/client-settings-language.json',
+            'config/client-settings-style-assets.json',
+            'docs/evidence/glaux-source.json', 'tools/glaux_mesh_source.json.gz')
+    commandLine(
+            pythonCommand.get(),
+            '-m',
+            'unittest',
+            'discover',
+            '-s',
+            'tools/tests',
+            '-p',
+            'test_*.py',
+            '-v'
+    )
+}
+
+tasks.register('inventoryDaedalonTextures', Exec) {
+    group = 'texture deduplication'
+    description = 'Inventories Daedalon PNGs without modifying source resources.'
+    inputs.files(textureDedupeTool, textureDedupeInventoryConfig)
+    inputs.files(fileTree('src/main/resources') {
+        include '**/*.json'
+        include '**/*.png'
+        include '**/*.png.mcmeta'
+        include '**/*.properties'
+        include '**/*.mtl'
+        include '**/*.obj'
+    })
+    outputs.files(textureDedupeInventoryJson, textureDedupeInventoryCsv)
+    doFirst {
+        textureDedupeReportDirectory.get().asFile.mkdirs()
+        commandLine(
+                textureDedupePython,
+                textureDedupeTool,
+                'inventory',
+                '--config', textureDedupeInventoryConfig,
+                '--json-out', textureDedupeInventoryJson.get().asFile,
+                '--csv-out', textureDedupeInventoryCsv.get().asFile
+        )
+    }
+}
+
+tasks.register('prepareTextureDedupePlan', Exec) {
+    group = 'texture deduplication'
+    description = 'Creates the deterministic exact-byte Daedalon alias plan.'
+    dependsOn tasks.named('inventoryDaedalonTextures')
+    inputs.files(textureDedupeTool, textureDedupeInventoryConfig)
+    inputs.file(textureDedupeInventoryJson)
+    outputs.file(textureDedupePlan)
+    doFirst {
+        commandLine(
+                textureDedupePython,
+                textureDedupeTool,
+                'plan',
+                '--config', textureDedupeInventoryConfig,
+                '--inventory', textureDedupeInventoryJson.get().asFile,
+                '--source', textureDedupeSourceId,
+                '--output', textureDedupePlan.get().asFile
+        )
+    }
+}
+
+tasks.register('testTextureDedupeTool', Exec) {
+    group = 'verification'
+    description = 'Runs the vendored exact-texture deduplication tool tests.'
+    inputs.files(textureDedupeTool, textureDedupeTest)
+    commandLine(
+            textureDedupePython,
+            '-m',
+            'unittest',
+            'tools/test_texture_dedupe.py',
+            '-v'
+    )
+}
+
+tasks.register('auditDaedalonJar', Exec) {
+    group = 'verification'
+    description = 'Audits the final standalone Daedalon JAR and writes a JSON report.'
+    dependsOn tasks.named('jar')
+    dependsOn tasks.named('verifyDaedalonAssets')
+
+    def builtJar = tasks.named('jar').flatMap { it.archiveFile }
+    inputs.file(builtJar)
+    inputs.file('tools/audit_daedalon_jar.py')
+    inputs.file(optimizedMeshTool)
+    inputs.dir(optimizedMeshDirectory)
+    outputs.file(layout.buildDirectory.file('reports/daedalon-jar-audit.json'))
+    workingDir projectDir
+
+    doFirst {
+        commandLine(
+                pythonCommand.get(),
+                file('tools/audit_daedalon_jar.py').absolutePath,
+                builtJar.get().asFile.absolutePath,
+                '--report',
+                layout.buildDirectory.file('reports/daedalon-jar-audit.json')
+                        .get().asFile.absolutePath
+        )
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyDaedalonAssets')
+    dependsOn tasks.named('testTextureDedupeTool')
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('auditDaedalonJar')
+}
+
+apply from: 'gradle/branding-validation.gradle'
+
+if (providers.gradleProperty('daedalonBenchmark').map { it.toBoolean() }.getOrElse(false)) {
+    apply from: 'gradle/daedalon-benchmark.gradle'
+}
+
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

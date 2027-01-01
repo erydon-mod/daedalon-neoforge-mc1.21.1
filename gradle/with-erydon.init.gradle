@@ -1,0 +1,43 @@
+import java.util.zip.ZipFile
+
+// Opt-in only. The standard NeoForge client and production sources stay independent.
+allprojects {
+    if (project != rootProject) return
+
+    plugins.withId('net.neoforged.moddev') {
+        def defaultJar = rootProject.file('../erydon-neoforge-mc1.21.1/build/libs/erydon-neoforge-mc1.21.1-compat3-2.1.9.jar')
+        def erydonJar = providers.gradleProperty('erydonJar').map { rootProject.file(it) }.getOrElse(defaultJar)
+        if (!erydonJar.isFile()) {
+            throw new GradleException("Set -PerydonJar=<path> to a compatible ERYDON NeoForge JAR. Missing ${erydonJar}")
+        }
+
+        String metadata = new ZipFile(erydonJar).withCloseable { archive ->
+            def entry = archive.getEntry('META-INF/neoforge.mods.toml')
+            if (entry == null) throw new GradleException("Missing NeoForge metadata in ${erydonJar}")
+            archive.getInputStream(entry).withCloseable { input -> input.getText('UTF-8') }
+        }
+        def generation = providers.gradleProperty('family_compatibility_generation').get().toInteger()
+        def minecraft = providers.gradleProperty('minecraft_version').get()
+        def compact = metadata.replaceAll(/\s+/, '')
+        if (!compact.contains('[[mods]]modId="erydon"') ||
+                !compact.contains('modId="minecraft"type="required"versionRange="[' + minecraft + ']"') ||
+                !(metadata =~ /(?m)^\s*"erydon:family_compatibility_generation"\s*=\s*${generation}\s*$/)) {
+            throw new GradleException("The combined client requires ERYDON NeoForge for Minecraft ${minecraft}, compat${generation}.")
+        }
+
+        afterEvaluate {
+            dependencies.add('localRuntime', rootProject.files(erydonJar))
+            def environment = extensions.getByName('neoForge')
+            environment.runs.create('clientWithErydon') {
+                client()
+                loadedMods = [environment.mods.daedalon]
+                gameDirectory = rootProject.file('run-with-erydon')
+                jvmArgument '-Xmx24G'
+            }
+            environment.runs.gameTest {
+                systemProperty 'daedalon.test.requireErydon', 'true'
+                jvmArgument '-Xmx16G'
+            }
+        }
+    }
+}

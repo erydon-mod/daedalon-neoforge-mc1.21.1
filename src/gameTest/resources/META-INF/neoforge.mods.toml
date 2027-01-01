@@ -1,0 +1,21 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "LicenseRef-Oliver-Restricted-1.0"
+
+[properties]
+"forgified-fabric-api:game-test-prefix" = "daedalon_gametest"
+
+[[mods]]
+modId = "daedalon_gametest"
+version = "1.0.0"
+displayName = "Daedalon regression tests"
+
+[[mixins]]
+config = "daedalon-gametest.mixins.json"
+
+[[dependencies.daedalon_gametest]]
+modId = "daedalon"
+type = "required"
+versionRange = "[1,)"
+ordering = "AFTER"
+side = "BOTH"

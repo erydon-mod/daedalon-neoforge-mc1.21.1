@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.oliver.daedalon.benchmark.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["CompletedFrameMixin", "WorldPromptMixin"],
+  "injectors": {"defaultRequire": 1}
+}
