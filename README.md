@@ -70,8 +70,9 @@ Install Daedalon and Forgified Fabric API on the server and each player's client
 The native Mods screen opens Daedalon settings. No Connector or Mod Menu is needed.
 
 The optional renderer integrations target the NeoForge builds of Sodium 0.6.13
-and Iris 1.8.8. The recipe integrations target EMI 1.1.22, JEI 19.21.0.247 and
-REI 16.0.799. Install the matching NeoForge dependencies for your chosen viewer.
+and Iris 1.8.8. With Lithotheca installed, press L in Creative to browse blocks.
+Daedalon also supports optional recipe integrations with EMI 1.1.22,
+JEI 19.21.0.247 and REI 16.0.799.
 The Axiom hooks stay dormant on this loader because Axiom has no official
 NeoForge 1.21.1 build.
 
